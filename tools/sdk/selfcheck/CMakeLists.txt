@@ -42,3 +42,22 @@ if(DEFINED PSDK_REQUIRED_TARGETS)
 endif()
 
 message(STATUS "selfcheck：${PSDK_ROOT} 通过")
+
+if(PSDK_PACKAGE STREQUAL "VTK" AND TARGET VTK::IOHDF)
+  foreach(_license IN ITEMS COPYING COPYING_LBNL_HDF5 mercury-LICENSE.txt)
+    if(NOT EXISTS "${PSDK_ROOT}/share/licenses/HDF5/${_license}")
+      message(FATAL_ERROR "VTK 制品缺少 HDF5 许可文件 ${_license}：${PSDK_ROOT}")
+    endif()
+  endforeach()
+
+  enable_testing()
+  add_executable(vtkhdf_round_trip vtkhdf-round-trip.cpp)
+  target_link_libraries(vtkhdf_round_trip PRIVATE VTK::CommonCore VTK::CommonDataModel VTK::IOHDF)
+  target_compile_features(vtkhdf_round_trip PRIVATE cxx_std_20)
+  add_test(NAME SDK.VtkHdfRoundTrip
+           COMMAND vtkhdf_round_trip "${CMAKE_CURRENT_BINARY_DIR}/round-trip.vtkhdf")
+  if(WIN32)
+    set_tests_properties(SDK.VtkHdfRoundTrip PROPERTIES
+                         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${PSDK_ROOT}/bin")
+  endif()
+endif()

@@ -1,21 +1,21 @@
-# VTK 9.7.0 制品构建描述。
+# VTK 9.7.2 制品构建描述。
 #
-# 源码固定：tag v9.7.0 → commit 23f0a095621e91bbdbeace8451e22b950c8e5f46
-# （2026-09-17 git ls-remote 解引用复核；annotated tag 对象 a78e2d95…）。
-# CI 从 GitHub mirror 抓取；该 mirror 的 v9.7.0^{} 与上游 pin 一致，避免
-# runner 到 VTK 上游服务的源码 clone 受网络策略影响。
-# 配置开关冻结为 007 视口所需最小面：VTK WebGPU + 平台 hardware window
+# 源码固定：tag v9.7.2 → commit 0558d4d4e4bc86c4b4bf7af2f2488011a4de9e0f
+# （2026-12-08 核对 GitLab 上游和 Kitware GitHub mirror 的解引用提交）。
+# CI 从 GitHub mirror 抓取，避免 runner 到上游 GitLab 的 clone 受网络策略影响。
+# 保留 007 视口所需的 WebGPU + 平台 hardware window
 # （Linux 为 Wayland、macOS 为 Cocoa、Windows 为 Win32）；不启用
 # Qt/GUISupportQtQuick，不把 Qt OpenGL scenegraph 集成带入制品。VTK 的
 # 默认 group 会带入大量与 WebGPU 无关的 OpenGL/Views/Parallel 模块，下面
 # 显式关闭它们，再直接打开 RenderingUI/RenderingWebGPU。RenderingAnnotation
-# 为 vtkScalarBarActor 打开（新增传递依赖
-# 仅 ImagingColor，其余已随 WebGPU 进入制品）。SDK 不提供
+# 为 vtkScalarBarActor 打开。文件交换需要 IOXML、IOXMLParser、
+# FiltersGeometry 及使用内置 HDF5 的 IOHDF。SDK 不提供
 # Python/Java 等包装层，因此同时关闭 VTK wrapping。
 # 许可证随源码树收集。
 
-set(PANTA_VTK_VERSION 9.7.0)
-set(PANTA_VTK_COMMIT 23f0a095621e91bbdbeace8451e22b950c8e5f46)
+set(PANTA_VTK_VERSION 9.7.2)
+set(PANTA_VTK_TAG v${PANTA_VTK_VERSION})
+set(PANTA_VTK_COMMIT 0558d4d4e4bc86c4b4bf7af2f2488011a4de9e0f)
 set(PANTA_VTK_INSTALL_DIR "${PANTA_SDK_OUT_ROOT}/vtk/${PANTA_VTK_VERSION}/${PANTA_SDK_TRIPLE}")
 set(PANTA_VTK_CMAKE_DIR_RELATIVE "lib/cmake/vtk-9.7")
 set(PANTA_VTK_CMAKE_DIR "${PANTA_VTK_INSTALL_DIR}/${PANTA_VTK_CMAKE_DIR_RELATIVE}")
@@ -127,6 +127,11 @@ ExternalProject_Add(
              -DVTK_MODULE_ENABLE_VTK_RenderingUI=YES
              -DVTK_MODULE_ENABLE_VTK_RenderingWebGPU=YES
              -DVTK_MODULE_ENABLE_VTK_RenderingAnnotation=YES
+             -DVTK_MODULE_ENABLE_VTK_FiltersGeometry=YES
+             -DVTK_MODULE_ENABLE_VTK_IOXML=YES
+             -DVTK_MODULE_ENABLE_VTK_IOXMLParser=YES
+             -DVTK_MODULE_ENABLE_VTK_IOHDF=YES
+             -DVTK_MODULE_USE_EXTERNAL_VTK_hdf5=OFF
              ${PANTA_VTK_WINDOW_ARGS}
   DEPENDS dawn_sdk
   # 安装后补齐统一布局的非构建产物：许可证与 SDK 元数据。
@@ -134,6 +139,13 @@ ExternalProject_Add(
   COMMAND ${CMAKE_COMMAND} -E make_directory ${PANTA_VTK_INSTALL_DIR}/share/licenses/VTK
   COMMAND ${CMAKE_COMMAND} -E copy_if_different <SOURCE_DIR>/Copyright.txt
           ${PANTA_VTK_INSTALL_DIR}/share/licenses/VTK/Copyright.txt
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${PANTA_VTK_INSTALL_DIR}/share/licenses/HDF5
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different <SOURCE_DIR>/ThirdParty/hdf5/vtkhdf5/COPYING
+          <SOURCE_DIR>/ThirdParty/hdf5/vtkhdf5/COPYING_LBNL_HDF5
+          ${PANTA_VTK_INSTALL_DIR}/share/licenses/HDF5
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          <SOURCE_DIR>/ThirdParty/hdf5/vtkhdf5/src/H5FDsubfiling/mercury/LICENSE.txt
+          ${PANTA_VTK_INSTALL_DIR}/share/licenses/HDF5/mercury-LICENSE.txt
   USES_TERMINAL_DOWNLOAD TRUE
   USES_TERMINAL_BUILD TRUE)
 
@@ -174,7 +186,7 @@ file(
   "triple": "@PANTA_SDK_TRIPLE@",
   "source": {
     "repository": "https://github.com/Kitware/VTK.git",
-    "tag": "v9.7.0",
+    "tag": "@PANTA_VTK_TAG@",
     "commit": "@PANTA_VTK_COMMIT@"
   },
   "build_type": "Release",
@@ -194,10 +206,16 @@ file(
     "license_url": "@PANTA_DAWN_LICENSE_URL@",
     "license_path": "share/licenses/Dawn/LICENSE"
   },
-  "modules_highlights": ["RenderingWebGPU", "RenderingUI", "RenderingCore", "RenderingAnnotation"],
+  "modules_highlights": ["RenderingWebGPU", "RenderingUI", "RenderingCore", "RenderingAnnotation", "FiltersGeometry", "IOXML", "IOXMLParser", "IOHDF"],
   "cmake_package": ["@PANTA_VTK_CMAKE_DIR_RELATIVE@", "vtk-config.cmake"],
   "generator": "@CMAKE_GENERATOR@",
-  "license_files": ["share/licenses/VTK/Copyright.txt", "share/licenses/Dawn/LICENSE"],
+  "license_files": [
+    "share/licenses/VTK/Copyright.txt",
+    "share/licenses/Dawn/LICENSE",
+    "share/licenses/HDF5/COPYING",
+    "share/licenses/HDF5/COPYING_LBNL_HDF5",
+    "share/licenses/HDF5/mercury-LICENSE.txt"
+  ],
   "license": "share/licenses/VTK/Copyright.txt (BSD-3)"
 }
 ]=])

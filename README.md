@@ -8,7 +8,7 @@
 
 | Workflow | SDKs | Release tag |
 |---|---|---|
-| SDK artifacts (VTK) | VTK 9.7.0 with Dawn | `sdk-vtk-9.7.0-webgpu` |
+| SDK artifacts (VTK) | VTK 9.7.2 with Dawn and IOHDF | `sdk-vtk-9.7.2-webgpu` |
 | SDK artifacts (OCCT+Netgen) | OCCT 8.0.1 and Netgen 6.2.2604 | `sdk-occt-netgen-8.0.1-6.2.2604` |
 | SDK artifacts (GoogleTest) | GoogleTest 1.18.0 | `sdk-googletest-1.18.0` |
 
