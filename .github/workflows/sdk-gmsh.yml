@@ -1,0 +1,131 @@
+name: SDK artifacts (Gmsh C++ API)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the Gmsh C++ SDK and matching OCCT
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-occt-gmsh
+  cancel-in-progress: false
+
+env:
+  OCCT_VERSION: '8.0.2'
+  GMSH_VERSION: '4.15.2'
+
+jobs:
+  gmsh:
+    name: gmsh (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            generator: Ninja
+            triple: macos-arm64
+          - os: ubuntu-24.04
+            generator: Ninja
+            triple: linux-x86_64
+          - os: windows-2022
+            generator: Visual Studio 17 2022
+            platform: x64
+            triple: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      CMAKE_GENERATOR: ${{ matrix.generator }}
+      CMAKE_GENERATOR_PLATFORM: ${{ matrix.platform }}
+      SDK_TRIPLE: ${{ matrix.triple }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the paired SDKs
+        shell: bash
+        run: |
+          cmake -S tools/sdk -B sdk-build/superbuild \
+            -DPANTA_SDK_ENABLE_VTK=OFF -DPANTA_SDK_ENABLE_GMSH=ON
+          cmake --build sdk-build/superbuild --target gmsh_sdk
+
+      - name: Package and verify relocated SDKs
+        shell: bash
+        run: |
+          prefix="$PWD/sdk-build/relocated"
+          dist="$PWD/sdk-build/dist"
+          mkdir -p "$prefix/share/panta-sdk"
+          for pair in "gmsh:$GMSH_VERSION" "occt:$OCCT_VERSION"; do
+            name="${pair%%:*}"
+            version="${pair#*:}"
+            test -s "$PWD/sdk-build/superbuild/out/$name/$version/$SDK_TRIPLE/panta-sdk.json"
+            cmake -DPKG_ROOT="$PWD/sdk-build/superbuild/out/$name/$version/$SDK_TRIPLE" \
+              -DPKG_NAME="$name" -DPKG_VERSION="$version" -DPKG_TRIPLE="$SDK_TRIPLE" \
+              -DPKG_DIST="$dist" -P tools/sdk/package.cmake
+            (cd "$prefix" && cmake -E tar xf "$dist/$name-$version-$SDK_TRIPLE.tar.gz")
+            mv "$prefix/panta-sdk.json" "$prefix/share/panta-sdk/$name-$version.json"
+          done
+          mv sdk-build/superbuild/out sdk-build/original-install
+          cmake -S tools/sdk/selfcheck/gmsh -B sdk-build/selfcheck \
+            -DCMAKE_BUILD_TYPE=Release -DPSDK_ROOT="$prefix"
+          cmake --build sdk-build/selfcheck --config Release
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            readelf -d "$prefix/lib/libgmsh.so" > sdk-build/gmsh-linkage.txt
+            ldd "$prefix/lib/libgmsh.so" | tee sdk-build/gmsh-dependencies.txt
+            if grep -E 'not found|lib(GL|EGL|X11|Xext|Xcursor|Xft|Xinerama|wayland)' sdk-build/gmsh-dependencies.txt; then exit 1; fi
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            otool -l "$prefix/lib/libgmsh.dylib" > sdk-build/gmsh-linkage.txt
+          else
+            export PATH="$prefix/lib:$prefix/bin:$prefix/win64/vc14/bin:$PATH"
+          fi
+          if [[ -f sdk-build/gmsh-linkage.txt ]] && grep -F 'sdk-build/superbuild' sdk-build/gmsh-linkage.txt; then exit 1; fi
+          ctest --test-dir sdk-build/selfcheck -C Release --output-on-failure --no-tests=error
+
+      - name: Archive corresponding sources
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          dist="$PWD/sdk-build/dist"
+          gmsh_source="$PWD/sdk-build/superbuild/gmsh_sdk-prefix/src"
+          occt_source="$PWD/sdk-build/superbuild/occt_sdk-prefix/src/occt_sdk"
+          tar -czf "$dist/gmsh-$GMSH_VERSION-patched-source.tar.gz" -C "$gmsh_source" gmsh_sdk
+          git -C "$occt_source" archive --format=tar.gz --prefix="occt-$OCCT_VERSION/" \
+            --output="$dist/occt-$OCCT_VERSION-source.tar.gz" HEAD
+          git archive --format=tar.gz --prefix=sdk-build-recipes/ \
+            --output="$dist/sdk-build-recipes.tar.gz" "$GITHUB_SHA" README.md tools/sdk
+          for archive in "$dist/"*-source.tar.gz "$dist/sdk-build-recipes.tar.gz"; do
+            read -r checksum _ < <(cmake -E sha256sum "$archive")
+            printf '%s\n' "$checksum" > "${archive%.tar.gz}.sha256"
+          done
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: occt-gmsh-${{ matrix.triple }}
+          path: sdk-build/dist/*
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: [gmsh]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: occt-gmsh-*
+          merge-multiple: true
+          path: sdk-build/dist
+      - name: Publish all validated archives
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "sdk-occt-gmsh-$OCCT_VERSION-$GMSH_VERSION" sdk-build/dist/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "OCCT $OCCT_VERSION + Gmsh $GMSH_VERSION C++ SDKs" \
+            --notes-file "tools/sdk/releases/gmsh-$GMSH_VERSION.md"

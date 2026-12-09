@@ -1,0 +1,125 @@
+# OCCT 8.0.2 独立 SDK 生产管线（workflow_dispatch 手动触发）。
+# 三平台通过自检后才发布到 sdk-occt-8.0.2。现有 Release 资产保持可下载。
+
+name: SDK artifacts (OCCT)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 发布 OCCT 8.0.2 到 GitHub Release
+        type: boolean
+        default: false
+
+concurrency:
+  group: sdk-occt
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  OCCT_VERSION: '8.0.2'
+
+jobs:
+  occt:
+    name: occt (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            cmake_generator: Ninja
+            sdk_triple: macos-arm64
+          - os: ubuntu-24.04
+            cmake_generator: Ninja
+            sdk_triple: linux-x86_64
+          - os: windows-2022
+            cmake_generator: Visual Studio 17 2022
+            cmake_generator_platform: x64
+            sdk_triple: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    env:
+      CMAKE_GENERATOR: ${{ matrix.cmake_generator }}
+      CMAKE_GENERATOR_PLATFORM: ${{ matrix.cmake_generator_platform }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set macOS SDK deployment target
+        if: runner.os == 'macOS'
+        run: echo "MACOSX_DEPLOYMENT_TARGET=13.0" >> "$GITHUB_ENV"
+
+      - name: Produce OCCT SDK
+        shell: bash
+        run: |
+          cmake -S tools/sdk -B sdk-build/superbuild \
+            -DPANTA_SDK_ENABLE_VTK=OFF \
+            -DPANTA_SDK_ENABLE_GMSH=OFF
+          cmake --build sdk-build/superbuild --target occt_sdk
+
+      - name: Selfcheck OCCT artifact
+        shell: bash
+        run: |
+          cmake -S tools/sdk/selfcheck -B sdk-build/selfcheck \
+            -DPSDK_ROOT="$PWD/sdk-build/superbuild/out/occt/${OCCT_VERSION}/${{ matrix.sdk_triple }}" \
+            -DPSDK_PACKAGE=OpenCASCADE \
+            -DPSDK_REQUIRED_TARGETS="TKernel TKMath TKGeomBase TKBRep TKDESTEP TKXCAF TKCAF TKShHealing TKTopAlgo TKBO TKBool TKOffset"
+
+      - name: Package artifact
+        shell: bash
+        run: |
+          cmake -DPKG_ROOT="$PWD/sdk-build/superbuild/out/occt/${OCCT_VERSION}/${{ matrix.sdk_triple }}" \
+            -DPKG_NAME=occt -DPKG_VERSION="$OCCT_VERSION" \
+            -DPKG_TRIPLE=${{ matrix.sdk_triple }} \
+            -DPKG_DIST="$PWD/sdk-build/dist" \
+            -P tools/sdk/package.cmake
+
+      - name: Archive corresponding source
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          dist="$PWD/sdk-build/dist"
+          source="$PWD/sdk-build/superbuild/occt_sdk-prefix/src/occt_sdk"
+          git -C "$source" archive --format=tar.gz --prefix="occt-$OCCT_VERSION/" \
+            --output="$dist/occt-$OCCT_VERSION-source.tar.gz" HEAD
+          git archive --format=tar.gz --prefix=sdk-build-recipes/ \
+            --output="$dist/sdk-build-recipes.tar.gz" "$GITHUB_SHA" README.md tools/sdk
+          for archive in "$dist/occt-$OCCT_VERSION-source.tar.gz" "$dist/sdk-build-recipes.tar.gz"; do
+            read -r checksum _ < <(cmake -E sha256sum "$archive")
+            printf '%s\n' "$checksum" > "${archive%.tar.gz}.sha256"
+          done
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: occt-${{ env.OCCT_VERSION }}-${{ matrix.sdk_triple }}
+          path: sdk-build/dist/*
+          if-no-files-found: error
+
+  publish:
+    name: publish release assets (single tag)
+    if: inputs.publish
+    needs: [occt]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: occt-*
+          merge-multiple: true
+          path: sdk-build/dist
+
+      - name: Publish release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="sdk-occt-${OCCT_VERSION}"
+          title="OCCT ${OCCT_VERSION} SDK"
+          notes="tools/sdk/releases/occt-${OCCT_VERSION}.md"
+          gh release create "$tag" sdk-build/dist/* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$title" --notes-file "$notes"
