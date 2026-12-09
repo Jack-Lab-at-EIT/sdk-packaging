@@ -1,34 +1,41 @@
-# OCCT 8.0.1 制品构建描述（维护者决策 2026-09-18：三平台统一自
-# 托管，不消费官方 Windows SDK——官方仅 Windows 有归档，跨平台工具链不一
-# 致；009 集成如需再评估切换）。
+# OCCT 8.0.2 制品构建描述：三平台统一从固定上游源码自行构建，避免
+# 消费平台专用官方二进制归档。
 #
-# 源码固定：tag V8.0.1（lightweight）→ commit
-# b8f597c677811d1f9f4d8a97f5ae2825c0353a42（2026-09-18 git ls-remote 复核）。
-# 模块冻结：保留 Modeling/DataExchange/ApplicationFramework（STEP 读取链路
-# 与其 CAF 依赖），关闭 Visualization（渲染归 VTK）、Draw、DETools——
-# 同时免除 Tcl/freetype 等第三方依赖。许可证：LGPL-2.1 + OCCT 例外。
+# 源码固定：tag V8_0_2 → commit
+# 83f9abe9477af36e4ca218e1468068aed052779f（官方 GitHub Release commit）。
+# 模块冻结：保留 Foundation、Modeling Data/Algorithms、DataExchange 与
+# ApplicationFramework（STEP/XCAF、修复/缝合、布尔和偏移操作），关闭
+# Visualization（渲染归 VTK）、Draw、DETools。许可证：LGPL-2.1 + OCCT 例外。
 
-set(PANTA_OCCT_VERSION 8.0.1)
-set(PANTA_OCCT_COMMIT b8f597c677811d1f9f4d8a97f5ae2825c0353a42)
+set(PANTA_OCCT_VERSION 8.0.2)
+set(PANTA_OCCT_TAG V8_0_2)
+set(PANTA_OCCT_COMMIT 83f9abe9477af36e4ca218e1468068aed052779f)
 set(PANTA_OCCT_INSTALL_DIR "${PANTA_SDK_OUT_ROOT}/occt/${PANTA_OCCT_VERSION}/${PANTA_SDK_TRIPLE}")
 
 include(ExternalProject)
+set(_occt_runtime_location)
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+  # Transitive OCCT toolkit dependencies resolve within the deployed library directory.
+  list(APPEND _occt_runtime_location
+       "-DCMAKE_INSTALL_RPATH=$ORIGIN"
+       "-DCMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF")
+endif()
 ExternalProject_Add(
   occt_sdk
   GIT_REPOSITORY https://github.com/Open-Cascade-SAS/OCCT.git
   GIT_TAG ${PANTA_OCCT_COMMIT}
-  GIT_SHALLOW TRUE
   GIT_PROGRESS TRUE
   BUILD_COMMAND ${CMAKE_COMMAND} --build . --config Release
   CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release
              ${PANTA_SDK_PLATFORM_CMAKE_ARGS}
+             ${_occt_runtime_location}
              -DBUILD_LIBRARY_TYPE=Shared
              -DBUILD_MODULE_Draw=OFF
              -DBUILD_MODULE_Visualization=OFF
              -DBUILD_MODULE_DETools=OFF
              # Linux/Windows 上 OCCT 默认启用 Freetype/Xlib 并因缺系统头文件而
              # configure 失败；渲染归 VTK 后两者均无用，显式关闭保持制品零系统
-             # 第三方依赖（Netgen 上游 SuperBuild 构建 OCCT 时同样传 OFF）。
+             # 第三方依赖（渲染归 VTK，避免系统 FreeType/Xlib 依赖）。
              -DUSE_FREETYPE=OFF
              -DUSE_XLIB=OFF
              -DCMAKE_INSTALL_PREFIX=${PANTA_OCCT_INSTALL_DIR}
@@ -50,7 +57,7 @@ file(
   "triple": "@PANTA_SDK_TRIPLE@",
   "source": {
     "repository": "https://github.com/Open-Cascade-SAS/OCCT.git",
-    "tag": "V8.0.1",
+    "tag": "@PANTA_OCCT_TAG@",
     "commit": "@PANTA_OCCT_COMMIT@"
   },
   "build_type": "Release",
@@ -58,7 +65,7 @@ file(
   "shared": true,
   "modules_off": ["Draw", "Visualization", "DETools"],
   "options_off": ["USE_FREETYPE", "USE_XLIB"],
-  "modules_highlights": ["ModelingData", "ModelingAlgorithms", "DataExchange", "ApplicationFramework"],
+  "modules_highlights": ["FoundationClasses", "ModelingData", "ModelingAlgorithms", "DataExchange", "ApplicationFramework"],
   "cmake_package": "OpenCASCADEConfig.cmake",
   "license": "share/licenses/OCCT/ (LGPL-2.1 + OCCT exception)"
 }

@@ -1,0 +1,264 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1,3 +1,4 @@
++# Panta SDK changes, 2026-12-09: OCCT 8.0.2 compatibility and relocatable C++ packaging.
+ # Gmsh - Copyright (C) 1997-2025 C. Geuzaine, J.-F. Remacle
+ #
+ # See the LICENSE.txt file in the Gmsh root directory for license information.
+@@ -17,7 +18,7 @@
+ project(gmsh CXX C)
+
+ # require C++14 and request C99
+-set(CMAKE_CXX_STANDARD 14)
++set(CMAKE_CXX_STANDARD 17)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ set(CMAKE_C_STANDARD 99)
+
+@@ -151,7 +152,7 @@
+   set(GMSH_GITLAB_PREFIX "${GMSH_GITLAB_PREFIX}/blob/master")
+ endif()
+
+-set(GMSH_API api/gmsh.h api/gmshc.h api/gmsh.h_cwrap api/gmsh.f90)
++set(GMSH_API api/gmsh.h api/gmshc.h)
+
+ if(ENABLE_PRIVATE_API)
+   message(WARNING "The private API is unsupported and undocumented. It is meant "
+@@ -278,16 +279,20 @@
+   # when building, don't use the install RPATH already (but later on when
+   # installing)
+   set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
+-  set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib")
++  if(NOT DEFINED CMAKE_INSTALL_RPATH)
++    set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/lib")
++  endif()
+
+   # add the automatically determined parts of the RPATH which point to
+   # directories outside the build tree to the install RPATH
+-  set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
++  if(NOT DEFINED CMAKE_INSTALL_RPATH_USE_LINK_PATH)
++    set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
++  endif()
+
+   # the RPATH to be used when installing, but only if it's not a system directory
+   list(FIND CMAKE_PLATFORM_IMPLICIT_LINK_DIRECTORIES "${CMAKE_INSTALL_PREFIX}/lib"
+        isSystemDir)
+-  if("${isSystemDir}" STREQUAL "-1")
++  if("${isSystemDir}" STREQUAL "-1" AND CMAKE_INSTALL_RPATH STREQUAL "${CMAKE_INSTALL_PREFIX}/lib")
+     if(APPLE)
+       set(CMAKE_INSTALL_RPATH "@executable_path/../lib")
+     else()
+@@ -1793,7 +1798,7 @@
+       list(APPEND LINK_LIBRARIES "-Wl,--exclude-libs,ALL")
+     endif()
+   endif()
+-  target_link_libraries(shared ${LINK_LIBRARIES})
++  target_link_libraries(shared PRIVATE ${LINK_LIBRARIES})
+   # don't define LC_RPATH in dylib for development, to not get endless warnings
+   # about code signing
+   if(APPLE AND NOT GMSH_RELEASE)
+@@ -2038,10 +2043,6 @@
+ endif()
+ if(ENABLE_BUILD_LIB OR ENABLE_BUILD_SHARED OR ENABLE_BUILD_DYNAMIC)
+   install(FILES ${GMSH_API} DESTINATION ${GMSH_INC})
+-  install(FILES ${GMSH_PY} DESTINATION ${GMSH_LIB})
+-  install(FILES ${GMSH_JL} DESTINATION ${GMSH_LIB})
+-  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/METADATA DESTINATION
+-                ${GMSH_LIB}/gmsh-${GMSH_PYTHON_VERSION}.dist-info)
+   if(ENABLE_PRIVATE_API)
+     install(FILES ${GMSH_PRIVATE_API} DESTINATION ${GMSH_INC}/gmsh)
+     if(HAVE_CONTRIB_EIGEN) # the private API depends on Eigen
+@@ -2049,29 +2050,7 @@
+     endif()
+   endif()
+ endif()
+-if(INSTALL_SDK_README)
+-  configure_file(${SDK_FILE} ${CMAKE_CURRENT_BINARY_DIR}/README.txt)
+-  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/README.txt DESTINATION .)
+-endif()
+-install(FILES ${WELCOME_FILE} DESTINATION ${GMSH_DOC} RENAME README.txt)
+ install(FILES ${LICENSE_FILE} DESTINATION ${GMSH_DOC})
+-install(FILES ${CREDITS_FILE} DESTINATION ${GMSH_DOC})
+-install(FILES ${CHANGELOG_FILE} DESTINATION ${GMSH_DOC})
+-install(FILES ${TUTORIALS_GEO_FILES} DESTINATION ${GMSH_DOC}/tutorials)
+-install(FILES ${TUTORIALS_CPP_FILES} DESTINATION ${GMSH_DOC}/tutorials/c++)
+-install(FILES ${TUTORIALS_C_FILES} DESTINATION ${GMSH_DOC}/tutorials/c)
+-install(FILES ${TUTORIALS_PY_FILES} DESTINATION ${GMSH_DOC}/tutorials/python)
+-install(FILES ${TUTORIALS_JL_FILES} DESTINATION ${GMSH_DOC}/tutorials/julia)
+-install(FILES ${TUTORIALS_F90_FILES} DESTINATION ${GMSH_DOC}/tutorials/fortran)
+-foreach(DIR ${EXAMPLES_DIRS})
+-  get_filename_component(EXAMPLES_DIR_NAME ${DIR} NAME)
+-  file(GLOB EXAMPLES_FILES ${DIR}/?*.*)
+-  install(FILES ${EXAMPLES_FILES} DESTINATION ${GMSH_DOC}/examples/${EXAMPLES_DIR_NAME})
+-endforeach()
+-if(UNIX AND NOT CYGWIN)
+-  install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/doc/gmsh.1 DESTINATION ${GMSH_MAN})
+-endif()
+-
+ add_custom_target(get_headers
+   COMMAND ${CMAKE_COMMAND} -E make_directory Headers/gmsh
+   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+--- a/src/geo/OCCEdge.cpp
++++ b/src/geo/OCCEdge.cpp
+@@ -1,3 +1,4 @@
++// Panta SDK changes, 2026-12-09: OCCT 8.0.2 compatibility and relocatable C++ packaging.
+ // Gmsh - Copyright (C) 1997-2025 C. Geuzaine, J.-F. Remacle
+ //
+ // See the LICENSE.txt file in the Gmsh root directory for license information.
+@@ -16,7 +17,7 @@
+
+ #include <Standard_Version.hxx>
+ #include <TopoDS.hxx>
+-#include <Geom2dLProp_CLProps2d.hxx>
++#include <GeomLProp_CLProps.hxx>
+ #include <Geom_BezierCurve.hxx>
+ #include <Geom_OffsetCurve.hxx>
+ #include <Geom_Ellipse.hxx>
+@@ -414,7 +415,7 @@
+
+   Standard_Real Crv;
+   if(_curve.IsNull()) {
+-    Geom2dLProp_CLProps2d aCLProps(_curve2d, 2, eps);
++    GeomLProp_CLProps2d aCLProps(_curve2d, 2, eps);
+     aCLProps.SetParameter(par);
+     if(!aCLProps.IsTangentDefined())
+       Crv = eps;
+--- a/src/geo/GModelIO_OCC.cpp
++++ b/src/geo/GModelIO_OCC.cpp
+@@ -1,3 +1,4 @@
++// Panta SDK changes, 2026-12-09: OCCT 8.0.2 compatibility and relocatable C++ packaging.
+ // Gmsh - Copyright (C) 1997-2025 C. Geuzaine, J.-F. Remacle
+ //
+ // See the LICENSE.txt file in the Gmsh root directory for license information.
+@@ -113,10 +114,10 @@
+ #include <TColgp_HArray1OfPnt.hxx>
+ #include <TopExp.hxx>
+ #include <TopExp_Explorer.hxx>
+-#include <TopTools_DataMapIteratorOfDataMapOfIntegerShape.hxx>
+-#include <TopTools_DataMapIteratorOfDataMapOfShapeInteger.hxx>
+-#include <TopTools_ListIteratorOfListOfShape.hxx>
+ #include <TopoDS.hxx>
++#include <Interface_HArray1OfHAsciiString.hxx>
++#include <TopTools_ListOfShape.hxx>
++#include <TopTools_MapOfShape.hxx>
+ #include <gce_MakeCirc.hxx>
+ #include <gce_MakeElips.hxx>
+ #include <gce_MakePln.hxx>
+@@ -4522,20 +4523,20 @@
+     Msg::Error("Could not set OpenCASCADE target unit '%s'", unit.c_str());
+ }
+
+-static Handle_Interface_HArray1OfHAsciiString strToOccStrArray(std::string str)
++static occ::handle<Interface_HArray1OfHAsciiString> strToOccStrArray(std::string str)
+ {
+-  Handle_Interface_HArray1OfHAsciiString array =
++  occ::handle<Interface_HArray1OfHAsciiString> array =
+     new Interface_HArray1OfHAsciiString(1, 1);
+   array->SetValue(1, new TCollection_HAsciiString(str.c_str()));
+   return array;
+ }
+
+-static Handle_TCollection_HAsciiString strToOccStr(std::string str)
++static occ::handle<TCollection_HAsciiString> strToOccStr(std::string str)
+ {
+   return new TCollection_HAsciiString(str.c_str());
+ }
+
+-static void setOCCStepHeaderFileName(Handle_HeaderSection_FileName &hfname)
++static void setOCCStepHeaderFileName(occ::handle<HeaderSection_FileName> &hfname)
+ {
+   if(!CTX::instance()->geom.occStepModelName.empty()) {
+     hfname->SetName(strToOccStr(CTX::instance()->geom.occStepModelName));
+@@ -4565,7 +4566,7 @@
+ }
+
+ static void
+-setOCCSTEPHeaderDescription(Handle_HeaderSection_FileDescription &hdesc)
++setOCCSTEPHeaderDescription(occ::handle<HeaderSection_FileDescription> &hdesc)
+ {
+   if(!CTX::instance()->geom.occStepDescription.empty()) {
+     hdesc->SetDescription(
+@@ -4577,7 +4578,7 @@
+   }
+ }
+
+-static void setOCCSTEPHeaderSchema(Handle_HeaderSection_FileSchema &hschema,
++static void setOCCSTEPHeaderSchema(occ::handle<HeaderSection_FileSchema> &hschema,
+                                    const Interface_EntityIterator &header)
+ {
+   if(!CTX::instance()->geom.occStepSchemaIdentifier.empty()) {
+@@ -4586,9 +4587,9 @@
+   }
+   else {
+     for(auto It = header; It.More(); It.Next()) {
+-      const Handle_Standard_Transient &entity = It.Value();
++      const occ::handle<Standard_Transient> &entity = It.Value();
+       if(entity->IsKind(STANDARD_TYPE(HeaderSection_FileSchema))) {
+-        hschema = Handle_HeaderSection_FileSchema::DownCast(entity);
++        hschema = occ::handle<HeaderSection_FileSchema>::DownCast(entity);
+         break;
+       }
+     }
+@@ -4597,12 +4598,12 @@
+
+ static void setOCCSTEPHeader(STEPControl_Writer &writer)
+ {
+-  Handle_StepData_StepModel model = writer.Model().get();
++  occ::handle<StepData_StepModel> model = writer.Model().get();
+   APIHeaderSection_MakeHeader header = APIHeaderSection_MakeHeader();
+
+-  Handle_HeaderSection_FileName hfname = header.FnValue();
+-  Handle_HeaderSection_FileDescription hdesc = header.FdValue();
+-  Handle_HeaderSection_FileSchema hschema = header.FsValue();
++  occ::handle<HeaderSection_FileName> hfname = header.FnValue();
++  occ::handle<HeaderSection_FileDescription> hdesc = header.FdValue();
++  occ::handle<HeaderSection_FileSchema> hschema = header.FsValue();
+
+   setOCCStepHeaderFileName(hfname);
+   setOCCSTEPHeaderDescription(hdesc);
+@@ -4631,10 +4632,10 @@
+ }
+
+ static void setShapeAttributes(OCCAttributesRTree *attributes,
+-                               const Handle_XCAFDoc_ShapeTool &shapeTool,
+-                               const Handle_XCAFDoc_ColorTool &colorTool,
+-                               const Handle_XCAFDoc_MaterialTool &materialTool,
+-                               const Handle_XCAFDoc_LayerTool &layerTool,
++                               const occ::handle<XCAFDoc_ShapeTool> &shapeTool,
++                               const occ::handle<XCAFDoc_ColorTool> &colorTool,
++                               const occ::handle<XCAFDoc_MaterialTool> &materialTool,
++                               const occ::handle<XCAFDoc_LayerTool> &layerTool,
+                                const TDF_Label &label,
+                                const TopLoc_Location &loc,
+                                const std::string &pathName, bool isRef)
+@@ -4778,10 +4779,10 @@
+                     const std::string &format)
+ {
+   // dummy XCAF Application to handle the STEP XCAF Document
+-  static Handle_XCAFApp_Application dummy_app =
++  static occ::handle<XCAFApp_Application> dummy_app =
+     XCAFApp_Application::GetApplication();
+   // XCAF Document to contain the STEP/IGES file itself
+-  Handle_TDocStd_Document doc;
++  occ::handle<TDocStd_Document> doc;
+   // check if a file is already open under this handle, if so, close it to
+   // prevent segfaults when trying to create a new document
+   if(dummy_app->NbDocuments() > 0) {
+@@ -4792,13 +4793,13 @@
+   // transfer STEP/IGES into the document, and get the main label
+   reader.Transfer(doc);
+   TDF_Label mainLabel = doc->Main();
+-  Handle_XCAFDoc_ShapeTool shapeTool =
++  occ::handle<XCAFDoc_ShapeTool> shapeTool =
+     XCAFDoc_DocumentTool::ShapeTool(mainLabel);
+-  Handle_XCAFDoc_ColorTool colorTool =
+-    XCAFDoc_DocumentTool::ColorTool(mainLabel);
+-  Handle_XCAFDoc_MaterialTool materialTool =
++  occ::handle<XCAFDoc_ColorTool> colorTool =
++    XCAFDoc_DocumentTool::ColorTool(mainLabel);
++  occ::handle<XCAFDoc_MaterialTool> materialTool =
+     XCAFDoc_DocumentTool::MaterialTool(mainLabel);
+-  Handle_XCAFDoc_LayerTool layerTool = XCAFDoc_DocumentTool::LayerTool(mainLabel);
++  occ::handle<XCAFDoc_LayerTool> layerTool = XCAFDoc_DocumentTool::LayerTool(mainLabel);
+   // traverse the labels recursively to set attributes on shapes
+   setShapeAttributes(attributes, shapeTool, colorTool, materialTool, layerTool, mainLabel,
+                      TopLoc_Location(), "", false);

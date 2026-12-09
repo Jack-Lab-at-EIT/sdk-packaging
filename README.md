@@ -9,10 +9,20 @@
 | Workflow | SDKs | Release tag |
 |---|---|---|
 | SDK artifacts (VTK) | VTK 9.7.2 with Dawn and IOHDF | `sdk-vtk-9.7.2-webgpu` |
-| SDK artifacts (OCCT+Netgen) | OCCT 8.0.1 and Netgen 6.2.2604 | `sdk-occt-netgen-8.0.1-6.2.2604` |
+| SDK artifacts (OCCT) | OCCT 8.0.2 | `sdk-occt-8.0.2` |
+| SDK artifacts (Gmsh C++ API) | Gmsh 4.15.2 C++ API with OCCT 8.0.2 | `sdk-occt-gmsh-8.0.2-4.15.2` |
 | SDK artifacts (GoogleTest) | GoogleTest 1.18.0 | `sdk-googletest-1.18.0` |
 
-每条 workflow 都会构建并自检三个平台的归档。Linux SDK 固定在 Ubuntu 24.04 / GCC 13 上生产，以保持对 glibc 2.39 及更新运行环境的兼容。将 `publish` 设为 `true` 后，只有全部平台任务成功，才会全量替换对应 Release 的资产。每个归档都附带同名 `.sha256` 校验文件。`tools/sdk/releases/` 记录源码固定版本、构建选项和许可证。
+每条 workflow 都会构建并自检 macOS arm64、Linux x86_64 和 Windows x86_64 归档。Linux SDK 使用 Ubuntu 24.04 / GCC 13，运行环境要求 glibc 2.39 或更新版本。每个归档都附带同名 `.sha256` 校验文件。`tools/sdk/releases/` 记录源码版本、构建选项和许可证。
+
+Gmsh 与同一次构建的 OCCT 成对交付。可从 `main` 触发配对 workflow。
+
+```sh
+gh workflow run sdk-gmsh.yml --ref main
+gh workflow run sdk-gmsh.yml --ref main -f publish=true
+```
+
+第一条命令将结果保存在 Actions 制品中。第二条命令在三个平台均通过后创建版本标签和 GitHub Release，同时附上修改后的 Gmsh 完整源码、配对 OCCT 源码和构建配方。OCCT 和 Gmsh 的发布流程保留现有版本标签与归档，重跑构建可继续使用默认的 `publish=false`。消费方按同一发布标签和平台下载两个归档，并分别校验 SHA-256。解包与元数据保留方式见 [Gmsh 发布说明](tools/sdk/releases/gmsh-4.15.2.md)。
 
 ## 本地 CMake 入口
 
@@ -23,7 +33,9 @@ cmake -S tools/sdk -B build/sdk -G Ninja
 cmake --build build/sdk
 ```
 
-GitHub Actions workflow 是生产入口。它们先运行 `tools/sdk/selfcheck/` 中对应 SDK 的自检，再用 `tools/sdk/package.cmake` 生成归档。
+GitHub Actions 是正式生产入口。`tools/sdk/package.cmake` 生成归档。`tools/sdk/selfcheck/` 检查 SDK 的可消费性，其中 Gmsh 配对流程先重新解压两份归档、移走原安装树，再链接和运行 C++ 自检。
+
+Gmsh 默认跳过。启用时用 `-DPANTA_SDK_ENABLE_GMSH=ON -DPANTA_SDK_ENABLE_VTK=OFF` 配置，再构建 `gmsh_sdk`。该目标先构建配对的 OCCT，再构建无界面的 Gmsh 共享库。
 
 ## 目录
 
