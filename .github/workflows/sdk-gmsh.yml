@@ -52,6 +52,9 @@ jobs:
           cmake -S tools/sdk -B sdk-build/superbuild \
             -DPANTA_SDK_ENABLE_VTK=OFF -DPANTA_SDK_ENABLE_GMSH=ON \
             -DPANTA_SDK_GMSH_OPENMP=ON
+          if [[ "$RUNNER_OS" != Linux ]]; then
+            cmake --build sdk-build/superbuild --target llvm_openmp_sdk
+          fi
           cmake --build sdk-build/superbuild --target gmsh_sdk
 
       - name: Package and verify relocated SDKs
