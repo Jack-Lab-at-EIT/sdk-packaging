@@ -18,6 +18,7 @@ concurrency:
 env:
   OCCT_VERSION: '8.0.2'
   GMSH_VERSION: '4.15.2'
+  PAIRED_RELEASE_SUFFIX: 'openmp.1'
 
 jobs:
   gmsh:
@@ -49,7 +50,11 @@ jobs:
         shell: bash
         run: |
           cmake -S tools/sdk -B sdk-build/superbuild \
-            -DPANTA_SDK_ENABLE_VTK=OFF -DPANTA_SDK_ENABLE_GMSH=ON
+            -DPANTA_SDK_ENABLE_VTK=OFF -DPANTA_SDK_ENABLE_GMSH=ON \
+            -DPANTA_SDK_GMSH_OPENMP=ON
+          if [[ "$RUNNER_OS" != Linux ]]; then
+            cmake --build sdk-build/superbuild --target llvm_openmp_sdk
+          fi
           cmake --build sdk-build/superbuild --target gmsh_sdk
 
       - name: Package and verify relocated SDKs
@@ -70,19 +75,33 @@ jobs:
           done
           mv sdk-build/superbuild/out sdk-build/original-install
           cmake -S tools/sdk/selfcheck/gmsh -B sdk-build/selfcheck \
-            -DCMAKE_BUILD_TYPE=Release -DPSDK_ROOT="$prefix"
+            -DCMAKE_BUILD_TYPE=Release -DPSDK_ROOT="$prefix" \
+            -DPSDK_EXPECT_GMSH_OPENMP=ON
           cmake --build sdk-build/selfcheck --config Release
           if [[ "$RUNNER_OS" == Linux ]]; then
             readelf -d "$prefix/lib/libgmsh.so" > sdk-build/gmsh-linkage.txt
             ldd "$prefix/lib/libgmsh.so" | tee sdk-build/gmsh-dependencies.txt
             if grep -E 'not found|lib(GL|EGL|X11|Xext|Xcursor|Xft|Xinerama|wayland)' sdk-build/gmsh-dependencies.txt; then exit 1; fi
+            grep -F 'Shared library: [libgomp.so.1]' sdk-build/gmsh-linkage.txt
           elif [[ "$RUNNER_OS" == macOS ]]; then
+            test -f "$prefix/lib/libomp.dylib"
+            test -f "$prefix/share/licenses/LLVM-OpenMP/LICENSE.TXT"
             otool -l "$prefix/lib/libgmsh.dylib" > sdk-build/gmsh-linkage.txt
+            otool -L "$prefix/lib/libgmsh.dylib" | grep -F '@rpath/libomp.dylib'
           else
+            test -f "$prefix/bin/libomp.dll"
+            test -f "$prefix/share/licenses/LLVM-OpenMP/LICENSE.TXT"
+            gmsh_dll=$(find "$prefix" -iname '*gmsh*.dll' -print -quit)
+            test -n "$gmsh_dll"
+            llvm-objdump -p "$gmsh_dll" > sdk-build/gmsh-linkage.txt
+            grep -iF 'DLL Name: libomp.dll' sdk-build/gmsh-linkage.txt
             export PATH="$prefix/lib:$prefix/bin:$prefix/win64/vc14/bin:$PATH"
           fi
           if [[ -f sdk-build/gmsh-linkage.txt ]] && grep -F 'sdk-build/superbuild' sdk-build/gmsh-linkage.txt; then exit 1; fi
-          ctest --test-dir sdk-build/selfcheck -C Release --output-on-failure --no-tests=error
+          export OMP_DYNAMIC=FALSE OMP_THREAD_LIMIT=2
+          export OMP_DISPLAY_AFFINITY=TRUE OMP_AFFINITY_FORMAT='gmsh-openmp-thread=%n'
+          ctest --test-dir sdk-build/selfcheck -C Release --verbose --no-tests=error | tee sdk-build/gmsh-selfcheck.txt
+          grep -F 'gmsh-openmp-thread=1' sdk-build/gmsh-selfcheck.txt
 
       - name: Archive corresponding sources
         if: runner.os == 'Linux'
@@ -125,7 +144,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "sdk-occt-gmsh-$OCCT_VERSION-$GMSH_VERSION" sdk-build/dist/* \
+          gh release create "sdk-occt-gmsh-$OCCT_VERSION-$GMSH_VERSION-$PAIRED_RELEASE_SUFFIX" sdk-build/dist/* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "OCCT $OCCT_VERSION + Gmsh $GMSH_VERSION C++ SDKs" \
+            --title "OCCT $OCCT_VERSION + Gmsh $GMSH_VERSION SDKs (OpenMP)" \
             --notes-file "tools/sdk/releases/gmsh-$GMSH_VERSION.md"

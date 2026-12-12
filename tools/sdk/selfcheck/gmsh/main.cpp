@@ -37,11 +37,14 @@ TopoDS_Shape read_shape(int argc, char **argv) {
   return shape;
 }
 
-void generate_and_check_tet4() {
+void generate_and_check_tet4(int algorithm = 1, int volume_threads = 1) {
   gmsh::option::setNumber("General.NumThreads", 1);
-  gmsh::option::setNumber("Mesh.Algorithm3D", 1);
+  gmsh::option::setNumber("Mesh.MaxNumThreads1D", 1);
+  gmsh::option::setNumber("Mesh.MaxNumThreads2D", 1);
+  gmsh::option::setNumber("Mesh.MaxNumThreads3D", volume_threads);
+  gmsh::option::setNumber("Mesh.Algorithm3D", algorithm);
   gmsh::option::setNumber("Mesh.ElementOrder", 1);
-  gmsh::option::setNumber("Mesh.MeshSizeMax", 5);
+  gmsh::option::setNumber("Mesh.MeshSizeMax", volume_threads > 1 ? 1.0 : 5.0);
   gmsh::model::mesh::generate(3);
   std::vector<int> types;
   std::vector<std::vector<std::size_t>> element_tags;
@@ -54,7 +57,7 @@ void generate_and_check_tet4() {
   }
 }
 
-void check_cad(const TopoDS_Shape &shape) {
+void check_cad(const TopoDS_Shape &shape, int algorithm = 1, int volume_threads = 1) {
   gmsh::model::add("cavity");
   gmsh::vectorpair imported;
   gmsh::model::occ::importShapesNativePointer(&shape, imported);
@@ -72,7 +75,7 @@ void check_cad(const TopoDS_Shape &shape) {
     throw std::runtime_error("box volume must be 6000 mm^3");
   }
 
-  generate_and_check_tet4();
+  generate_and_check_tet4(algorithm, volume_threads);
   std::vector<int> types;
   std::vector<std::vector<std::size_t>> element_tags;
   std::vector<std::vector<std::size_t>> node_tags;
@@ -123,8 +126,18 @@ int main(int argc, char **argv) {
     if (runtime_version != GMSH_API_VERSION) {
       throw std::runtime_error("Gmsh library and API header versions differ");
     }
+    std::string build_options;
+    gmsh::option::getString("General.BuildOptions", build_options);
+    const bool has_openmp = (" " + build_options + " ").find(" OpenMP ") != std::string::npos;
+    if (has_openmp != (PSDK_EXPECT_GMSH_OPENMP != 0)) {
+      throw std::runtime_error("unexpected Gmsh OpenMP capability: " + build_options);
+    }
     check_cad(shape);
     gmsh::model::remove();
+    if (has_openmp) {
+      check_cad(shape, 10, 2);
+      gmsh::model::remove();
+    }
     check_discrete();
     gmsh::finalize();
     return 0;
