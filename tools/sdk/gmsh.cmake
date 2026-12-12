@@ -44,10 +44,11 @@ if(PANTA_SDK_GMSH_OPENMP)
     list(APPEND _gmsh_ep_dependencies llvm_openmp_sdk)
     set(_gmsh_openmp_include "${PANTA_LLVM_OPENMP_ROOT}/include")
     # Gmsh uses OpenMP's flags and libraries directly, so the separate header
-    # directory must also reach both C (HXT) and C++ translation units.
+    # directory must also reach both C (HXT) and C++ translation units. Keep
+    # the toolchain defaults, including the WIN32 macro used by Gmsh.
     list(APPEND _gmsh_platform_cmake_args
-         "-DCMAKE_C_FLAGS=-I\"${_gmsh_openmp_include}\""
-         "-DCMAKE_CXX_FLAGS=-I\"${_gmsh_openmp_include}\"")
+         "-DCMAKE_C_FLAGS_INIT=-I\"${_gmsh_openmp_include}\""
+         "-DCMAKE_CXX_FLAGS_INIT=-I\"${_gmsh_openmp_include}\"")
     if(APPLE)
       set(_gmsh_openmp_file "lib/libomp.dylib")
       set(_gmsh_openmp_link_file "${_gmsh_openmp_file}")
