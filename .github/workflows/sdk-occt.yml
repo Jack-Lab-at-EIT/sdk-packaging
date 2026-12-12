@@ -64,6 +64,8 @@ jobs:
             -DPSDK_ROOT="$PWD/sdk-build/superbuild/out/occt/${OCCT_VERSION}/${{ matrix.sdk_triple }}" \
             -DPSDK_PACKAGE=OpenCASCADE \
             -DPSDK_REQUIRED_TARGETS="TKernel TKMath TKGeomBase TKBRep TKDESTEP TKXCAF TKCAF TKShHealing TKTopAlgo TKBO TKBool TKOffset"
+          cmake --build sdk-build/selfcheck --config Release
+          ctest --test-dir sdk-build/selfcheck -C Release --output-on-failure --no-tests=error
 
       - name: Package artifact
         shell: bash

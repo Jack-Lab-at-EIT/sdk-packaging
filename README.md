@@ -10,7 +10,7 @@
 |---|---|---|
 | SDK artifacts (VTK) | VTK 9.7.2 with Dawn and IOHDF | `sdk-vtk-9.7.2-webgpu` |
 | SDK artifacts (OCCT) | OCCT 8.0.2 | `sdk-occt-8.0.2` |
-| SDK artifacts (Gmsh C++ API) | Gmsh 4.15.2 C++ API with OCCT 8.0.2 | `sdk-occt-gmsh-8.0.2-4.15.2` |
+| SDK artifacts (Gmsh C++ API) | Gmsh 4.15.2 C++ API with OCCT 8.0.2, OpenMP | `sdk-occt-gmsh-8.0.2-4.15.2-openmp.1` |
 | SDK artifacts (GoogleTest) | GoogleTest 1.18.0 | `sdk-googletest-1.18.0` |
 
 每条 workflow 都会构建并自检 macOS arm64、Linux x86_64 和 Windows x86_64 归档。Linux SDK 使用 Ubuntu 24.04 / GCC 13，运行环境要求 glibc 2.39 或更新版本。每个归档都附带同名 `.sha256` 校验文件。`tools/sdk/releases/` 记录源码版本、构建选项和许可证。
@@ -33,9 +33,9 @@ cmake -S tools/sdk -B build/sdk -G Ninja
 cmake --build build/sdk
 ```
 
-GitHub Actions 是正式生产入口。`tools/sdk/package.cmake` 生成归档。`tools/sdk/selfcheck/` 检查 SDK 的可消费性，其中 Gmsh 配对流程先重新解压两份归档、移走原安装树，再链接和运行 C++ 自检。
+GitHub Actions 是正式生产入口。VTK 验证 STDThread 后端实际用两个线程完成工作，构建默认值仍为 Sequential，应用可在初始化时选择 STDThread。OCCT 的内建线程池已有并行能力，自检验证两个线程参与工作。`tools/sdk/package.cmake` 生成归档。`tools/sdk/selfcheck/` 检查 SDK 的可消费性，其中 Gmsh 配对流程先重新解压两份归档、移走原安装树，再链接和运行 C++ 自检。
 
-Gmsh 默认跳过。启用时用 `-DPANTA_SDK_ENABLE_GMSH=ON -DPANTA_SDK_ENABLE_VTK=OFF` 配置，再构建 `gmsh_sdk`。该目标先构建配对的 OCCT，再构建无界面的 Gmsh 共享库。
+Gmsh 默认跳过。启用时用 `-DPANTA_SDK_ENABLE_GMSH=ON -DPANTA_SDK_ENABLE_VTK=OFF` 配置，再构建 `gmsh_sdk`。该目标先构建配对的 OCCT，再构建无界面的 Gmsh 共享库。使用 `-DPANTA_SDK_GMSH_OPENMP=ON` 开启 OpenMP。Linux 使用 GCC 与系统 `libgomp.so.1`（Ubuntu 的 `libgomp1`）。macOS 使用 Apple Clang，Windows 的 OpenMP 构建使用 `-G "Visual Studio 17 2022" -A x64` 配置 superbuild，并为 Gmsh 选择 Visual Studio 的 ClangCL 工具集。macOS 和 Windows 从固定源码构建并随包交付 LLVM OpenMP runtime；构建该 runtime 需要 Python 3。切换 OpenMP 配置时使用新的构建目录和安装根，避免复用另一套工具集缓存或保留旧运行库。
 
 ## 目录
 

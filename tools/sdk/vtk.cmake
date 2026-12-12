@@ -124,6 +124,9 @@ ExternalProject_Add(
              -DVTK_GROUP_ENABLE_Views=DONT_WANT
              -DVTK_GROUP_ENABLE_Web=DONT_WANT
              -DVTK_ENABLE_WEBGPU=ON
+             -DVTK_SMP_ENABLE_SEQUENTIAL=ON
+             -DVTK_SMP_ENABLE_STDTHREAD=ON
+             -DVTK_SMP_IMPLEMENTATION_TYPE=Sequential
              -DVTK_MODULE_ENABLE_VTK_RenderingUI=YES
              -DVTK_MODULE_ENABLE_VTK_RenderingWebGPU=YES
              -DVTK_MODULE_ENABLE_VTK_RenderingAnnotation=YES
