@@ -12,6 +12,8 @@
 | SDK artifacts (OCCT) | OCCT 8.0.2 | `sdk-occt-8.0.2` |
 | SDK artifacts (Gmsh C++ API) | Gmsh 4.15.2 C++ API with OCCT 8.0.2, OpenMP | `sdk-occt-gmsh-8.0.2-4.15.2-openmp.1` |
 | SDK artifacts (GoogleTest) | GoogleTest 1.18.0 | `sdk-googletest-1.18.0` |
+| SDK artifacts (ZFP) | ZFP 1.0.1 | `sdk-zfp-1.0.1` |
+| SDK artifacts (LZMA SDK) | LZMA SDK 26.06 | `sdk-lzma-sdk-26.06` |
 
 每条 workflow 都会构建并自检 macOS arm64、Linux x86_64 和 Windows x86_64 归档。Linux SDK 使用 Ubuntu 24.04 / GCC 13，运行环境要求 glibc 2.39 或更新版本。每个归档都附带同名 `.sha256` 校验文件。`tools/sdk/releases/` 记录源码版本、构建选项和许可证。
 
@@ -44,3 +46,5 @@ Gmsh 默认跳过。启用时用 `-DPANTA_SDK_ENABLE_GMSH=ON -DPANTA_SDK_ENABLE_
 - `tools/sdk/platform.cmake`：主机平台到归档 triple 的映射。
 
 消费仓库在各自代码库中维护下载 URL、SHA256 固定值和集成验证。
+
+ZFP 分别提供静态和动态 SDK；LZMA SDK 提供单线程静态库和 C 源码子集。接口与构建选项见 [ZFP 发布说明](tools/sdk/releases/zfp-1.0.1.md)和 [LZMA 发布说明](tools/sdk/releases/lzma-sdk-26.06.md)。

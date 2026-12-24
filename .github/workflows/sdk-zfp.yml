@@ -1,0 +1,116 @@
+name: SDK artifacts (ZFP)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the SDK release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ZFP ${{ matrix.variant }} (${{ matrix.triple }})
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [static, shared]
+        os: [macos-latest, ubuntu-24.04, windows-2022]
+        include:
+          - os: macos-latest
+            triple: macos-arm64
+          - os: ubuntu-24.04
+            triple: linux-x86_64
+          - os: windows-2022
+            triple: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Checkout pinned source
+        uses: actions/checkout@v7
+        with:
+          repository: LLNL/zfp
+          ref: f40868a6a1c190c802e7d8b5987064f044bf7812
+          path: sdk-build/source
+          persist-credentials: false
+      - name: Build and install
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C sdk-build/source rev-parse HEAD)" = f40868a6a1c190c802e7d8b5987064f044bf7812
+          generator_args=(-G Ninja)
+          if [[ "$RUNNER_OS" == Windows ]]; then generator_args=(-G 'Visual Studio 17 2022' -A x64); fi
+          platform_args=()
+          if [[ "$RUNNER_OS" == macOS ]]; then platform_args=(-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0); fi
+          root="$PWD/sdk-build/install"
+          shared=OFF
+          if [[ '${{ matrix.variant }}' == shared ]]; then shared=ON; fi
+          cmake "${generator_args[@]}" -S sdk-build/source -B sdk-build/build "${platform_args[@]}" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$root" \
+            -DBUILD_SHARED_LIBS="$shared" -DBUILD_TESTING=OFF -DBUILD_UTILITIES=OFF \
+            -DZFP_WITH_OPENMP=OFF -DZFP_WITH_CUDA=OFF -DZFP_ENABLE_PIC=ON
+          mkdir -p "$root/share/licenses/zfp"
+          cp sdk-build/source/LICENSE sdk-build/source/NOTICE "$root/share/licenses/zfp/"
+          cmake --build sdk-build/build --config Release --parallel
+          cmake --install sdk-build/build --config Release
+          cat > "$root/panta-sdk.json" <<'JSON'
+          {
+            "name": "zfp",
+            "version": "1.0.1",
+            "variant": "${{ matrix.variant }}",
+            "triple": "${{ matrix.triple }}",
+            "source": {"repository": "https://github.com/LLNL/zfp", "commit": "f40868a6a1c190c802e7d8b5987064f044bf7812"},
+            "build_type": "Release"
+          }
+          JSON
+      - name: Package and verify relocated SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          name='zfp-${{ matrix.variant }}'
+          cmake -DPKG_ROOT="$PWD/sdk-build/install" -DPKG_NAME="$name" -DPKG_VERSION=1.0.1 \
+            -DPKG_TRIPLE='${{ matrix.triple }}' -DPKG_DIST="$PWD/sdk-build/dist" -P tools/sdk/package.cmake
+          mkdir -p sdk-build/relocated
+          cmake -E chdir "$PWD/sdk-build/relocated" cmake -E tar xzf "$PWD/sdk-build/dist/$name-1.0.1-${{ matrix.triple }}.tar.gz"
+          mv sdk-build/install sdk-build/original-install
+          generator_args=(-G Ninja)
+          if [[ "$RUNNER_OS" == Windows ]]; then generator_args=(-G 'Visual Studio 17 2022' -A x64); fi
+          cmake "${generator_args[@]}" -S tools/sdk/selfcheck/codecs -B sdk-build/selfcheck \
+            -DCODEC=zfp -DCMAKE_PREFIX_PATH="$PWD/sdk-build/relocated"
+          cmake --build sdk-build/selfcheck --config Release --parallel
+          export PATH="$PWD/sdk-build/relocated/bin:$PATH"
+          ctest --test-dir sdk-build/selfcheck -C Release --output-on-failure
+      - uses: actions/upload-artifact@v5
+        with:
+          name: zfp-${{ matrix.variant }}-${{ matrix.triple }}
+          path: sdk-build/dist/*
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: [build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: zfp-*
+          merge-multiple: true
+          path: sdk-build/dist
+      - name: Publish SDK release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view sdk-zfp-1.0.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists: sdk-zfp-1.0.1" >&2
+            exit 1
+          fi
+          gh release create sdk-zfp-1.0.1 sdk-build/dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "ZFP 1.0.1 SDK" --notes-file tools/sdk/releases/zfp-1.0.1.md

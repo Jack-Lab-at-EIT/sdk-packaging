@@ -1,0 +1,112 @@
+name: SDK artifacts (LZMA SDK)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the SDK release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: LZMA SDK static (${{ matrix.triple }})
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [static]
+        os: [macos-latest, ubuntu-24.04, windows-2022]
+        include:
+          - os: macos-latest
+            triple: macos-arm64
+          - os: ubuntu-24.04
+            triple: linux-x86_64
+          - os: windows-2022
+            triple: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Checkout pinned source
+        uses: actions/checkout@v7
+        with:
+          repository: ip7z/7zip
+          ref: d3296e39e1f1f92c7b41c0c3848e65640428d42d
+          path: sdk-build/source
+          persist-credentials: false
+      - name: Build and install
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C sdk-build/source rev-parse HEAD)" = d3296e39e1f1f92c7b41c0c3848e65640428d42d
+          generator_args=(-G Ninja)
+          if [[ "$RUNNER_OS" == Windows ]]; then generator_args=(-G 'Visual Studio 17 2022' -A x64); fi
+          platform_args=()
+          if [[ "$RUNNER_OS" == macOS ]]; then platform_args=(-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0); fi
+          root="$PWD/sdk-build/install"
+          cmake "${generator_args[@]}" -S tools/sdk/lzma -B sdk-build/build "${platform_args[@]}" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$root" -DLZMA_SOURCE_DIR="$PWD/sdk-build/source"
+          mkdir -p "$root/share/licenses/lzma-sdk"
+          cp sdk-build/source/DOC/License.txt "$root/share/licenses/lzma-sdk/"
+          cmake --build sdk-build/build --config Release --parallel
+          cmake --install sdk-build/build --config Release
+          cat > "$root/panta-sdk.json" <<'JSON'
+          {
+            "name": "lzma",
+            "version": "26.06",
+            "variant": "${{ matrix.variant }}",
+            "triple": "${{ matrix.triple }}",
+            "source": {"repository": "https://github.com/ip7z/7zip", "commit": "d3296e39e1f1f92c7b41c0c3848e65640428d42d"},
+            "build_type": "Release"
+          }
+          JSON
+      - name: Package and verify relocated SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          name='lzma-sdk'
+          cmake -DPKG_ROOT="$PWD/sdk-build/install" -DPKG_NAME="$name" -DPKG_VERSION=26.06 \
+            -DPKG_TRIPLE='${{ matrix.triple }}' -DPKG_DIST="$PWD/sdk-build/dist" -P tools/sdk/package.cmake
+          mkdir -p sdk-build/relocated
+          cmake -E chdir "$PWD/sdk-build/relocated" cmake -E tar xzf "$PWD/sdk-build/dist/$name-26.06-${{ matrix.triple }}.tar.gz"
+          mv sdk-build/install sdk-build/original-install
+          generator_args=(-G Ninja)
+          if [[ "$RUNNER_OS" == Windows ]]; then generator_args=(-G 'Visual Studio 17 2022' -A x64); fi
+          cmake "${generator_args[@]}" -S tools/sdk/selfcheck/codecs -B sdk-build/selfcheck \
+            -DCODEC=lzma -DCMAKE_PREFIX_PATH="$PWD/sdk-build/relocated"
+          cmake --build sdk-build/selfcheck --config Release --parallel
+          export PATH="$PWD/sdk-build/relocated/bin:$PATH"
+          ctest --test-dir sdk-build/selfcheck -C Release --output-on-failure
+      - uses: actions/upload-artifact@v5
+        with:
+          name: lzma-${{ matrix.variant }}-${{ matrix.triple }}
+          path: sdk-build/dist/*
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: [build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: lzma-*
+          merge-multiple: true
+          path: sdk-build/dist
+      - name: Publish SDK release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view sdk-lzma-sdk-26.06 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists: sdk-lzma-sdk-26.06" >&2
+            exit 1
+          fi
+          gh release create sdk-lzma-sdk-26.06 sdk-build/dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "LZMA SDK 26.06" --notes-file tools/sdk/releases/lzma-sdk-26.06.md
