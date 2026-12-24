@@ -26,7 +26,7 @@ permissions:
   contents: write
 
 env:
-  VTK_VERSION: '9.7.2'
+  VTK_VERSION: '9.7.3'
 
 jobs:
   vtk:
@@ -71,19 +71,6 @@ jobs:
             -DPANTA_SDK_ENABLE_GMSH=OFF
           cmake --build sdk-build/superbuild --target vtk_sdk
 
-      - name: Selfcheck artifact
-        shell: bash
-        run: |
-          cmake -S tools/sdk/selfcheck -B sdk-build/selfcheck \
-            -DPSDK_ROOT="$PWD/sdk-build/superbuild/out/vtk/${VTK_VERSION}/${{ matrix.sdk_triple }}" \
-            -DPSDK_PACKAGE=VTK \
-            -DCMAKE_CXX_STANDARD=20 \
-            -DCMAKE_CXX_STANDARD_REQUIRED=ON \
-            -DCMAKE_CXX_EXTENSIONS=OFF \
-            -DPSDK_REQUIRED_TARGETS="VTK::RenderingWebGPU VTK::RenderingUI VTK::RenderingAnnotation VTK::FiltersGeometry VTK::IOXML VTK::IOXMLParser VTK::IOHDF dawn::webgpu_dawn"
-          cmake --build sdk-build/selfcheck --config Release
-          ctest --test-dir sdk-build/selfcheck --build-config Release --output-on-failure --no-tests=error
-
       - name: Package artifact
         shell: bash
         run: |
@@ -92,6 +79,24 @@ jobs:
             -DPKG_TRIPLE=${{ matrix.sdk_triple }} \
             -DPKG_DIST="$PWD/sdk-build/dist" \
             -P tools/sdk/package.cmake
+
+      - name: Selfcheck relocated archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p sdk-build/relocated
+          cmake -E chdir "$PWD/sdk-build/relocated" cmake -E tar xzf \
+            "$PWD/sdk-build/dist/vtk-${VTK_VERSION}-${{ matrix.sdk_triple }}.tar.gz"
+          mv "sdk-build/superbuild/out/vtk/${VTK_VERSION}/${{ matrix.sdk_triple }}" sdk-build/original-install
+          cmake -S tools/sdk/selfcheck -B sdk-build/selfcheck \
+            -DPSDK_ROOT="$PWD/sdk-build/relocated" \
+            -DPSDK_PACKAGE=VTK \
+            -DCMAKE_CXX_STANDARD=20 \
+            -DCMAKE_CXX_STANDARD_REQUIRED=ON \
+            -DCMAKE_CXX_EXTENSIONS=OFF \
+            -DPSDK_REQUIRED_TARGETS="VTK::RenderingWebGPU VTK::RenderingUI VTK::RenderingAnnotation VTK::FiltersGeometry VTK::IOXML VTK::IOXMLParser VTK::IOHDF dawn::webgpu_dawn"
+          cmake --build sdk-build/selfcheck --config Release
+          ctest --test-dir sdk-build/selfcheck --build-config Release --output-on-failure --no-tests=error
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v5

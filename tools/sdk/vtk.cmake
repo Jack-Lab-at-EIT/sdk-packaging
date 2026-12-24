@@ -1,9 +1,9 @@
-# VTK 9.7.2 制品构建描述。
+# VTK 9.7.3 制品构建描述。
 #
-# 源码固定：tag v9.7.2 → commit 0558d4d4e4bc86c4b4bf7af2f2488011a4de9e0f
-# （2026-12-08 核对 GitLab 上游和 Kitware GitHub mirror 的解引用提交）。
+# 源码固定：tag v9.7.3 → commit 27c4cc347d3946cd24c548de046eb04e02d24480
+# （固定 Kitware GitHub 镜像的解引用提交）。
 # CI 从 GitHub mirror 抓取，避免 runner 到上游 GitLab 的 clone 受网络策略影响。
-# 保留 007 视口所需的 WebGPU + 平台 hardware window
+# 保留 WebGPU + 平台 hardware window
 # （Linux 为 Wayland、macOS 为 Cocoa、Windows 为 Win32）；不启用
 # Qt/GUISupportQtQuick，不把 Qt OpenGL scenegraph 集成带入制品。VTK 的
 # 默认 group 会带入大量与 WebGPU 无关的 OpenGL/Views/Parallel 模块，下面
@@ -13,9 +13,9 @@
 # Python/Java 等包装层，因此同时关闭 VTK wrapping。
 # 许可证随源码树收集。
 
-set(PANTA_VTK_VERSION 9.7.2)
+set(PANTA_VTK_VERSION 9.7.3)
 set(PANTA_VTK_TAG v${PANTA_VTK_VERSION})
-set(PANTA_VTK_COMMIT 0558d4d4e4bc86c4b4bf7af2f2488011a4de9e0f)
+set(PANTA_VTK_COMMIT 27c4cc347d3946cd24c548de046eb04e02d24480)
 set(PANTA_VTK_INSTALL_DIR "${PANTA_SDK_OUT_ROOT}/vtk/${PANTA_VTK_VERSION}/${PANTA_SDK_TRIPLE}")
 set(PANTA_VTK_CMAKE_DIR_RELATIVE "lib/cmake/vtk-9.7")
 set(PANTA_VTK_CMAKE_DIR "${PANTA_VTK_INSTALL_DIR}/${PANTA_VTK_CMAKE_DIR_RELATIVE}")
