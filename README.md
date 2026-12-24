@@ -8,7 +8,7 @@
 
 | Workflow | SDKs | Release tag |
 |---|---|---|
-| SDK artifacts (VTK) | VTK 9.7.2 with Dawn and IOHDF | `sdk-vtk-9.7.2-webgpu` |
+| SDK artifacts (VTK) | VTK 9.7.3 with Dawn and IOHDF | `sdk-vtk-9.7.3-webgpu` |
 | SDK artifacts (OCCT) | OCCT 8.0.2 | `sdk-occt-8.0.2` |
 | SDK artifacts (Gmsh C++ API) | Gmsh 4.15.2 C++ API with OCCT 8.0.2, OpenMP | `sdk-occt-gmsh-8.0.2-4.15.2-openmp.1` |
 | SDK artifacts (GoogleTest) | GoogleTest 1.18.0 | `sdk-googletest-1.18.0` |
